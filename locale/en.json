@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Bulk update",
+    "description": "Adds a Bulk update tab to the Plugins page: tick the third-party plugins you installed, check which have a newer release, then update the ticked ones in order with one click. It reads and replaces packages through DSH's own plugin manager, so it adds no background checks and no automatic updates: nothing changes until you press Update selected.",
+    "detail": "docs/DETAIL.md"
+  }
+}

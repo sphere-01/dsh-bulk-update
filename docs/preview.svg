@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <rect x="0" y="0" width="640" height="300" rx="14" fill="#f4f6fb"/>
+
+  <!-- tab strip -->
+  <rect x="32" y="24" width="72" height="10" rx="5" fill="#c2cbe0"/>
+  <rect x="118" y="24" width="60" height="10" rx="5" fill="#c2cbe0"/>
+  <rect x="192" y="22" width="78" height="14" rx="7" fill="#2f5fc4"/>
+  <rect x="32" y="46" width="576" height="1" fill="#dde3ef"/>
+
+  <!-- action bar -->
+  <rect x="32" y="62" width="86" height="24" rx="8" fill="#ffffff" stroke="#c9d2e3"/>
+  <rect x="128" y="62" width="86" height="24" rx="8" fill="#ffffff" stroke="#c9d2e3"/>
+  <rect x="224" y="62" width="104" height="24" rx="8" fill="#2f5fc4"/>
+  <rect x="500" y="70" width="108" height="8" rx="4" fill="#c2cbe0"/>
+
+  <!-- rows -->
+  <rect x="32" y="98" width="576" height="40" rx="10" fill="#ffffff" stroke="#dde3ef"/>
+  <rect x="48" y="112" width="13" height="13" rx="3" fill="#2f5fc4"/>
+  <path d="M50.6 118.4 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="76" y="110" width="150" height="8" rx="4" fill="#93a2bd"/>
+  <rect x="76" y="122" width="96" height="6" rx="3" fill="#c9d2e3"/>
+  <rect x="452" y="112" width="42" height="8" rx="4" fill="#b3bed4"/>
+  <path d="M500 116 h12" stroke="#93a2bd" stroke-width="2" stroke-linecap="round"/>
+  <path d="M509 112 l5 4 l-5 4" stroke="#93a2bd" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="520" y="112" width="42" height="8" rx="4" fill="#3f9a6a"/>
+  <rect x="520" y="124" width="60" height="6" rx="3" fill="#a9d6bf"/>
+
+  <rect x="32" y="146" width="576" height="40" rx="10" fill="#ffffff" stroke="#dde3ef"/>
+  <rect x="48" y="160" width="13" height="13" rx="3" fill="#2f5fc4"/>
+  <path d="M50.6 166.4 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="76" y="158" width="118" height="8" rx="4" fill="#93a2bd"/>
+  <rect x="76" y="170" width="132" height="6" rx="3" fill="#c9d2e3"/>
+  <rect x="452" y="160" width="42" height="8" rx="4" fill="#b3bed4"/>
+  <path d="M500 164 h12" stroke="#93a2bd" stroke-width="2" stroke-linecap="round"/>
+  <path d="M509 160 l5 4 l-5 4" stroke="#93a2bd" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="520" y="160" width="42" height="8" rx="4" fill="#3f9a6a"/>
+
+  <rect x="32" y="194" width="576" height="40" rx="10" fill="#ffffff" stroke="#dde3ef" opacity="0.72"/>
+  <rect x="48" y="208" width="13" height="13" rx="3" fill="#ffffff" stroke="#b3bed4" stroke-width="1.5"/>
+  <rect x="76" y="206" width="136" height="8" rx="4" fill="#b3bed4"/>
+  <rect x="76" y="218" width="84" height="6" rx="3" fill="#d7dde9"/>
+  <rect x="452" y="208" width="42" height="8" rx="4" fill="#c9d2e3"/>
+  <rect x="520" y="208" width="52" height="8" rx="4" fill="#c9d2e3"/>
+
+  <!-- progress panel -->
+  <rect x="32" y="248" width="576" height="34" rx="10" fill="#ffffff" stroke="#c9d2e3"/>
+  <rect x="48" y="258" width="72" height="8" rx="4" fill="#93a2bd"/>
+  <rect x="48" y="270" width="544" height="4" rx="2" fill="#e3e8f2"/>
+  <rect x="48" y="270" width="356" height="4" rx="2" fill="#2f5fc4"/>
+</svg>

@@ -1,0 +1,57 @@
+{
+  "name": "dsh-bulk-update",
+  "version": "1.0.0",
+  "private": false,
+  "description": "Batch update the third-party plugins installed in this profile: tick what to update, check for newer versions, then update them in order with one click",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "plugin-update",
+    "bulk-update"
+  ],
+  "homepage": "https://github.com/sphere-01/dsh-bulk-update#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sphere-01/dsh-bulk-update.git"
+  },
+  "bugs": "https://github.com/sphere-01/dsh-bulk-update/issues",
+  "type": "module",
+  "main": "index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}

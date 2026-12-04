@@ -1,0 +1,7 @@
+# Adds the "批量更新" tab to the Plugins page. The Host half is an empty row,
+# present only so this package holds a Loader entry the Client module system
+# serves the browser half for; the tab itself talks to the shipped
+# `pluginManager` Remote.
+- insert:
+    - id: bulk-update
+      name: dsh-bulk-update
