@@ -684,6 +684,46 @@ await probe('the enabled column reports the profile state per row', async () => 
   )
 })
 
+await probe('a run with nothing to update records the skips, not silence', async () => {
+  const host = healthy(['pkg-a', 'pkg-b', 'pkg-c'])
+  // Every package is already on the newest release.
+  host.listVersions = async () => listed([])
+  const { face, calls } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  equal(state.run.phase, 'done', 'the run ends normally')
+  equal(calls.filter((call) => call.startsWith('updateBundle')), [], 'nothing is installed')
+  equal(
+    state.run.results.map((result) => [result.name, result.skipped]),
+    [['pkg-a', true], ['pkg-b', true], ['pkg-c', true]],
+    'every package is recorded as skipped, which is what the summary reports',
+  )
+  equal(state.run.done, 3, 'all three are counted as done')
+  // The panel turns this into "everything is current" rather than a bare
+  // "0 updated, 0 failed", which read like a silent no-op.
+  equal(
+    state.run.results.filter((result) => result.ok === true && result.skipped !== true).length,
+    0,
+    'no package reports success, so the panel can tell it found nothing to do',
+  )
+})
+
+await probe('one update among many is reported as an update, not as all-current', async () => {
+  const host = healthy(['pkg-a', 'pkg-b'])
+  host.listVersions = async (name) => listed(name === 'pkg-a' ? [stable('2.0.0')] : [])
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  equal(state.run.phase, 'done', 'the run ends normally')
+  const installed = state.run.results.filter((result) => result.skipped !== true && result.ok === true)
+  equal(installed.map((result) => result.name), ['pkg-a'], 'only the one with a release is installed')
+  check(installed.length > 0, 'the panel shows a normal summary, not the all-current notice')
+})
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------

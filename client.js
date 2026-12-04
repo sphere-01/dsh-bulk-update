@@ -69,6 +69,7 @@ window.__ModuleLoader__.load({
       neverChecked: '还没有检查过',
       runTitle: '更新进度',
       runSummary: '完成 {done} / {total}，成功 {ok} 个，失败 {failed} 个',
+      runAllCurrent: '全部已是最新，没有需要更新的：勾选的 {count} 个插件都已是正式版里的最高版本。',
       runPreparing: '正在检查勾选的插件…',
       runNothing: '勾选的插件都没有可用更新。',
       runUpdating: '正在更新 {name}（{from} → {to}）…',
@@ -120,6 +121,7 @@ window.__ModuleLoader__.load({
       neverChecked: 'Not checked yet',
       runTitle: 'Progress',
       runSummary: 'Finished {done} / {total}, {ok} updated, {failed} failed',
+      runAllCurrent: 'Everything is current: all {count} selected plugins are already on the newest stable release.',
       runPreparing: 'Checking the selected plugins…',
       runNothing: 'None of the selected plugins has an update available.',
       runUpdating: 'Updating {name} ({from} → {to})…',
@@ -512,6 +514,7 @@ window.__ModuleLoader__.load({
 .bu-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:2px}
 .bu-spacer{flex:1}
 .bu-note{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0}
+.bu-allCurrent{color:var(--dsw-alias-state-success-primary);font-size:13px;font-weight:500}
 .bu-summary{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0;font-variant-numeric:tabular-nums}
 .bu-count{color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}
 .bu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
@@ -660,8 +663,15 @@ window.__ModuleLoader__.load({
       const results = run.results === undefined ? [] : run.results;
       const ok = results.filter((result) => result.ok === true && result.skipped !== true).length;
       const failed = results.filter((result) => result.ok === false).length;
+      const skipped = results.filter((result) => result.skipped === true).length;
       const percent = total === 0 ? 0 : Math.round((done / total) * 100);
       const active = run.phase === 'running' || run.phase === 'preparing';
+      // A run where nothing needed installing must say so in its summary. The
+      // bare totals ("finished 17 / 17, 0 updated, 0 failed") read like the run
+      // did nothing at all, which is how "everything is already current" looked
+      // like a silent no-op.
+      const nothingToDo = !active && run.nothing !== true && run.phase !== 'stopped'
+        && failed === 0 && ok === 0 && skipped > 0;
       return h('section', { className: 'bu-run', 'aria-live': 'polite' },
         h('div', { className: 'bu-bar' },
           h('h3', { className: 'bu-run-title' }, t('runTitle')),
@@ -669,7 +679,7 @@ window.__ModuleLoader__.load({
           active ? h('button', { className: 'bu-btn', type: 'button', onClick: onStop }, t('stop')) : null,
         ),
         total > 0 ? h('div', { className: 'bu-track' }, h('div', { className: 'bu-fill', style: { width: `${percent}%` } })) : null,
-        h('p', { className: 'bu-note' },
+        h('p', { className: nothingToDo ? 'bu-note bu-allCurrent' : 'bu-note' },
           run.phase === 'preparing'
             ? t('runPreparing')
             : run.phase === 'running' && run.current !== null
@@ -678,9 +688,13 @@ window.__ModuleLoader__.load({
                 ? t('runNothing')
                 : run.phase === 'stopped'
                   ? t('runCancelled')
-                  : fill(t('runSummary'), { done, total, ok, failed }),
+                  : nothingToDo
+                    ? fill(t('runAllCurrent'), { count: skipped })
+                    : fill(t('runSummary'), { done, total, ok, failed }),
         ),
-        results.length === 0 ? null : h('ul', { className: 'bu-results' }, results.map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
+        // When every row was skipped the list restates the same thing fifteen
+        // times; the summary above already said it.
+        results.length === 0 || nothingToDo ? null : h('ul', { className: 'bu-results' }, results.map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
           h('b', null, result.name),
           result.skipped === true
             ? h('span', { className: 'bu-idle' }, t('updateSkipped'))
