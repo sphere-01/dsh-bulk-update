@@ -11,14 +11,30 @@ DSH 原本只能一个一个插件地点开、检查、更新。装了十几个�
 ## 安装
 
 ```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#d462ebf07c1e5832d3ea4148fa73b3f58a77d868
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.0.0
 ```
 
-DSH 的 Git 安装要求固定到完整 commit（40 位），不能只写分支名。上面这串就是当前版本的 commit。
+DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.0.0`，方便阅读。
+
+如果这条命令报错（部分 Git 版本不接受标签），改用完整的 40 位 commit：
+
+```
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#95c54702aa337bd09dc799189d1cff8387b4c561
+```
 
 装完后**重启一次 DSH**（Host 半侧需要新的加载世代），然后在插件页应该能看到「批量更新」标签。
 
 > 也可以把仓库克隆下来，用本地目录方式安装，适合你想改代码的情况。
+
+### 怎么更新到新版本
+
+这个插件从 Git 安装，所以**不能被"批量更新"它自己更新**（Git 仓库没有版本列表可以查询）。有新版本时：
+
+```powershell
+dsh plugin --profile desktop remove dsh-bulk-update
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#<新版本标签>
+```
+
 
 ## 怎么用
 
