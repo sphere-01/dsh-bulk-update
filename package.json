@@ -1,6 +1,6 @@
 {
   "name": "dsh-bulk-update",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": false,
   "description": "Batch update the third-party plugins installed in this profile: tick what to update, check for newer versions, then update them in order with one click",
   "keywords": [
