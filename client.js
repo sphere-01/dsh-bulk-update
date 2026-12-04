@@ -58,8 +58,8 @@ window.__ModuleLoader__.load({
       notUpdatable: 'Git 安装，不能自动更新',
       notUpdatableHint: '从 Git 安装的插件只能手动换到另一个提交。',
       enabled: '已启用',
-      enabledShort: '启用',
-      disabledShort: '停用',
+      enabledShort: '已启用',
+      disabledShort: '已停用',
       disabledHint: '已安装但在 profile 里没有启用。更新它会装上，但启用与否仍由插件页决定。',
       summary: '共 {total} 个插件 · 已启用 {enabled} 个 · 已勾选 {selected} 个 · {updates}',
       updatesNone: '尚未检查更新',
@@ -68,6 +68,7 @@ window.__ModuleLoader__.load({
       checkedAt: '上次检查：{time}',
       neverChecked: '还没有检查过',
       runTitle: '更新进度',
+      runIdle: '还没有开始更新。勾选插件后点「一键更新」。',
       runSummary: '完成 {done} / {total}，成功 {ok} 个，失败 {failed} 个',
       runAllCurrent: '全部已是最新，没有需要更新的：勾选的 {count} 个插件都已是正式版里的最高版本。',
       runPreparing: '正在检查勾选的插件…',
@@ -110,8 +111,8 @@ window.__ModuleLoader__.load({
       notUpdatable: 'Installed from Git, cannot update automatically',
       notUpdatableHint: 'A plugin installed from Git only moves to another commit by hand.',
       enabled: 'Enabled',
-      enabledShort: 'on',
-      disabledShort: 'off',
+      enabledShort: 'Enabled',
+      disabledShort: 'Disabled',
       disabledHint: 'Installed but not switched on in this profile. Updating it installs the package; switching it on stays the Plugins page decision.',
       summary: '{total} plugins · {enabled} enabled · {selected} selected · {updates}',
       updatesNone: 'not checked yet',
@@ -120,6 +121,7 @@ window.__ModuleLoader__.load({
       checkedAt: 'Last checked: {time}',
       neverChecked: 'Not checked yet',
       runTitle: 'Progress',
+      runIdle: 'No run yet. Tick the plugins you want, then press Update selected.',
       runSummary: 'Finished {done} / {total}, {ok} updated, {failed} failed',
       runAllCurrent: 'Everything is current: all {count} selected plugins are already on the newest stable release.',
       runPreparing: 'Checking the selected plugins…',
@@ -234,6 +236,21 @@ window.__ModuleLoader__.load({
     /** Whether this tab can replace the bundle itself rather than asking for a Git commit. */
     function autoUpdatable(row) {
       return row.update === 'registry';
+    }
+
+    /**
+     * Whether a click on a row should toggle its tick: yes for the row's free area, never for a click that starts on
+     * a control. The box handles its own clicks through `onChange`, and toggling here as well would undo it.
+     * @param target The click's target, or anything with `tagName` and `closest`.
+     * @param disabled Whether the row ignores clicks at all.
+     * @returns true when the row itself should toggle the tick.
+     */
+    function rowClickToggles(target, disabled) {
+      if (disabled) return false;
+      if (target === null || target === undefined) return false;
+      if (typeof target.closest !== 'function') return false;
+      // `closest` covers a click on a child of a control, such as the box's own glyph.
+      return target.closest('input,a,button,label,select,textarea') === null;
     }
 
     // ---------------------------------------------------------------------
@@ -510,24 +527,36 @@ window.__ModuleLoader__.load({
 .bu-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
 .bu-btn:disabled{opacity:.45;cursor:default}
 .bu-btn[data-primary=true]{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff}
-.bu-btn[data-primary=true]:hover:not(:disabled){filter:brightness(1.06)}
+/* The generic hover rule below outranks this one on specificity (class + two
+   pseudo-classes beats class + attribute), so the primary button's background
+   was replaced on hover and its white label became invisible on a light fill.
+   Repeat the primary rule with the hover states attached to win it back. */
+.bu-btn[data-primary=true]:hover:not(:disabled){background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff;filter:brightness(1.12)}
 .bu-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:2px}
+.bu-btn-quiet{border-color:transparent;color:var(--dsw-alias-label-secondary)}
+/* Same specificity trap as the primary button: the generic hover background
+   would win over this rule, so the quiet hover repeats the full selector. */
+.bu-btn-quiet:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.bu-divider{width:1px;align-self:stretch;margin:2px 2px;background:var(--dsw-alias-border-l1);flex:none}
 .bu-spacer{flex:1}
 .bu-note{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0}
 .bu-allCurrent{color:var(--dsw-alias-state-success-primary);font-size:13px;font-weight:500}
 .bu-summary{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0;font-variant-numeric:tabular-nums}
 .bu-count{color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}
 .bu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.bu-row{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);line-height:18px}
+.bu-row{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);line-height:18px}
 .bu-row[data-off=true]{opacity:.62}
+.bu-row[data-clickable=true]{cursor:pointer}
+.bu-row[data-clickable=true]:hover{background:var(--dsw-alias-bg-layer-2)}
+.bu-row[data-clickable=true] .bu-check{cursor:pointer}
 .bu-check{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
 .bu-check:disabled{cursor:default}
 .bu-enabled{font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;white-space:nowrap;border:.5px solid transparent;cursor:default;user-select:none}
 .bu-enabled[data-on=true]{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);border-color:color-mix(in srgb, var(--dsw-alias-state-success-primary) 30%, transparent)}
 .bu-enabled[data-on=false]{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
-.bu-art-frame{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:none;color:var(--dsw-alias-label-secondary)}
-.bu-art{width:20px;height:20px;border-radius:4px;object-fit:contain;display:block}
-.bu-art-fallback{display:flex;align-items:center;justify-content:center;border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600;line-height:1;user-select:none}
+.bu-art-frame{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--dsw-alias-label-secondary)}
+.bu-art{width:28px;height:28px;border-radius:6px;object-fit:contain;display:block}
+.bu-art-fallback{display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600;line-height:1;user-select:none}
 .bu-main{display:flex;flex-direction:column;gap:0;min-width:0}
 .bu-name{font-weight:500;overflow-wrap:anywhere}
 .bu-sub{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px;overflow-wrap:anywhere}
@@ -539,6 +568,8 @@ window.__ModuleLoader__.load({
 .bu-warn{color:var(--dsw-alias-state-warn-primary)}
 .bu-idle{color:var(--dsw-alias-label-secondary);font-size:12px}
 .bu-run{display:flex;flex-direction:column;gap:8px;padding:12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.bu-run[data-idle=true]{border-style:dashed;border-color:var(--dsw-alias-border-l1);background:transparent}
+.bu-run[data-idle=true] .bu-run-title{color:var(--dsw-alias-label-secondary);font-weight:500}
 .bu-run-title{margin:0;font-weight:600;font-size:13px}
 .bu-track{height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
 .bu-fill{height:100%;background:var(--dsw-alias-brand-primary);transition:width .2s ease}
@@ -597,7 +628,7 @@ window.__ModuleLoader__.load({
     function ArtworkFallback({ name, size }) {
       return h('span', {
         className: 'bu-art-fallback',
-        style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.46)}px` },
+        style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.42)}px` },
         'aria-hidden': true,
       }, initialOf(name));
     }
@@ -622,7 +653,19 @@ window.__ModuleLoader__.load({
     function PluginRow({ row, check, checked, busy, t, titleOf, onToggle }) {
       const candidate = check === undefined || check.phase !== 'done' ? undefined : updateCandidate(check.list);
       const disabled = busy || !autoUpdatable(row);
-      return h('li', { className: 'bu-row', 'data-off': String(!autoUpdatable(row)) },
+      // The row's free area toggles the tick, so clicking the artwork, the name
+      // or the version does what clicking the box does. A click that starts on
+      // the box itself is left alone: the box's own onChange already handled it,
+      // and reacting here too would toggle it straight back.
+      const onRowClick = (event) => {
+        if (rowClickToggles(event.target, disabled)) onToggle(row.name, !checked);
+      };
+      return h('li', {
+        className: 'bu-row',
+        'data-off': String(!autoUpdatable(row)),
+        'data-clickable': String(!disabled),
+        onClick: onRowClick,
+      },
         h('input', {
           className: 'bu-check',
           type: 'checkbox',
@@ -639,7 +682,7 @@ window.__ModuleLoader__.load({
           title: row.enabled ? t('enabled') : t('disabledHint'),
         }, row.enabled ? t('enabledShort') : t('disabledShort')),
         h('span', { className: 'bu-art-frame', 'aria-hidden': true },
-          h(PluginArtwork, { src: row.icon, name: row.name, size: 20 }),
+          h(PluginArtwork, { src: row.icon, name: row.name, size: 28 }),
         ),
         h('div', { className: 'bu-main' },
           h('span', { className: 'bu-name' }, titleOf(row)),
@@ -657,40 +700,45 @@ window.__ModuleLoader__.load({
     }
 
     function RunPanel({ run, t, onStop }) {
-      if (run === null) return null;
-      const total = run.total === undefined ? 0 : run.total;
-      const done = run.done === undefined ? 0 : run.done;
-      const results = run.results === undefined ? [] : run.results;
+      // The panel keeps its seat before the list has ever run, showing the idle
+      // line instead of disappearing. Hiding it made the list jump down the first
+      // time a run started.
+      const idle = run === null;
+      const total = idle || run.total === undefined ? 0 : run.total;
+      const done = idle || run.done === undefined ? 0 : run.done;
+      const results = idle || run.results === undefined ? [] : run.results;
       const ok = results.filter((result) => result.ok === true && result.skipped !== true).length;
       const failed = results.filter((result) => result.ok === false).length;
       const skipped = results.filter((result) => result.skipped === true).length;
       const percent = total === 0 ? 0 : Math.round((done / total) * 100);
-      const active = run.phase === 'running' || run.phase === 'preparing';
+      const active = !idle && (run.phase === 'running' || run.phase === 'preparing');
       // A run where nothing needed installing must say so in its summary. The
       // bare totals ("finished 17 / 17, 0 updated, 0 failed") read like the run
       // did nothing at all, which is how "everything is already current" looked
       // like a silent no-op.
-      const nothingToDo = !active && run.nothing !== true && run.phase !== 'stopped'
+      const nothingToDo = !idle && !active && run.nothing !== true && run.phase !== 'stopped'
         && failed === 0 && ok === 0 && skipped > 0;
-      return h('section', { className: 'bu-run', 'aria-live': 'polite' },
+      return h('section', { className: 'bu-run', 'data-idle': String(idle), 'aria-live': 'polite' },
         h('div', { className: 'bu-bar' },
           h('h3', { className: 'bu-run-title' }, t('runTitle')),
           active ? h('span', { className: 'bu-spacer' }) : null,
           active ? h('button', { className: 'bu-btn', type: 'button', onClick: onStop }, t('stop')) : null,
         ),
-        total > 0 ? h('div', { className: 'bu-track' }, h('div', { className: 'bu-fill', style: { width: `${percent}%` } })) : null,
+        total > 0 && !idle ? h('div', { className: 'bu-track' }, h('div', { className: 'bu-fill', style: { width: `${percent}%` } })) : null,
         h('p', { className: nothingToDo ? 'bu-note bu-allCurrent' : 'bu-note' },
-          run.phase === 'preparing'
-            ? t('runPreparing')
-            : run.phase === 'running' && run.current !== null
-              ? fill(t('runUpdating'), { name: run.current.name, from: run.current.from, to: run.current.to })
-              : run.nothing === true
-                ? t('runNothing')
-                : run.phase === 'stopped'
-                  ? t('runCancelled')
-                  : nothingToDo
-                    ? fill(t('runAllCurrent'), { count: skipped })
-                    : fill(t('runSummary'), { done, total, ok, failed }),
+          idle
+            ? t('runIdle')
+            : run.phase === 'preparing'
+              ? t('runPreparing')
+              : run.phase === 'running' && run.current !== null
+                ? fill(t('runUpdating'), { name: run.current.name, from: run.current.from, to: run.current.to })
+                : run.nothing === true
+                  ? t('runNothing')
+                  : run.phase === 'stopped'
+                    ? t('runCancelled')
+                    : nothingToDo
+                      ? fill(t('runAllCurrent'), { count: skipped })
+                      : fill(t('runSummary'), { done, total, ok, failed }),
         ),
         // When every row was skipped the list restates the same thing fifteen
         // times; the summary above already said it.
@@ -771,6 +819,9 @@ window.__ModuleLoader__.load({
                 : fill(t('updatesFound'), { count: selectedWithUpdate }),
           })),
         ),
+        // One toolbar row: the actions on the left, the last check's time pushed
+        // to the right edge. Two rows spent a full line on three secondary
+        // buttons and made the list start lower than it needed to.
         h('div', { className: 'bu-bar' },
           h('button', { className: 'bu-btn', type: 'button', disabled: busy, onClick: () => { void actions.load(); } }, t('refresh')),
           h('button', { className: 'bu-btn', type: 'button', disabled: busy || updatable.length === 0, onClick: () => { void onCheck(); } },
@@ -782,11 +833,9 @@ window.__ModuleLoader__.load({
             disabled: busy || selectedUpdatable.length === 0,
             onClick: () => { void onRun(); },
           }, starting && !running ? t('checking') : t('update')),
-        ),
-        h('div', { className: 'bu-bar' },
-          h('button', { className: 'bu-btn', type: 'button', disabled: busy, onClick: () => { actions.selectAll(true); } }, t('selectAll')),
-          h('button', { className: 'bu-btn', type: 'button', disabled: busy, onClick: () => { actions.selectAll(false); } }, t('selectNone')),
-          // The last check's time belongs to the summary line above; only an actual check has one to show.
+          h('span', { className: 'bu-divider', 'aria-hidden': true }),
+          h('button', { className: 'bu-btn bu-btn-quiet', type: 'button', disabled: busy, onClick: () => { actions.selectAll(true); } }, t('selectAll')),
+          h('button', { className: 'bu-btn bu-btn-quiet', type: 'button', disabled: busy, onClick: () => { actions.selectAll(false); } }, t('selectNone')),
           checkedAt === undefined ? null : h('span', { className: 'bu-spacer' }),
           checkedAt === undefined ? null : h('span', { className: 'bu-count' }, fill(t('checkedAt'), { time: new Date(checkedAt).toLocaleTimeString() })),
         ),
@@ -795,6 +844,12 @@ window.__ModuleLoader__.load({
           h('span', null, fill(t('loadFailed'), { reason: state.error === null ? '' : state.error })),
           h('button', { className: 'bu-btn', type: 'button', onClick: () => { void actions.load(); } }, t('refresh')),
         ) : null,
+        // The progress panel sits between the buttons and the list, and keeps its place whether or not a run is
+        // under way. Below the list it was off-screen for a long profile, and appearing there pushed nothing; above
+        // the list but shown only after a click it would shove every row down mid-click. A fixed seat costs a little
+        // height and never moves the rows.
+        h(RunPanel, { run: state.run, t, onStop: actions.requestStop }),
+        state.stopped === true ? h('p', { className: 'bu-note' }, t('stopped')) : null,
         state.status === 'ready' && state.rows.length === 0 ? h('p', { className: 'bu-empty' }, t('empty')) : null,
         state.rows.length === 0 ? null : h('ul', { className: 'bu-list' }, state.rows.map((row) => h(PluginRow, {
           key: row.name,
@@ -807,8 +862,6 @@ window.__ModuleLoader__.load({
           onToggle: actions.toggle,
         }))),
         state.rows.length === 0 ? null : h('p', { className: 'bu-note' }, t('prereleaseNote')),
-        h(RunPanel, { run: state.run, t, onStop: actions.requestStop }),
-        state.stopped === true ? h('p', { className: 'bu-note' }, t('stopped')) : null,
       );
     }
 
@@ -851,6 +904,8 @@ window.__ModuleLoader__.load({
       },
       /** The two-letter label a row without artwork is drawn with; exposed for the offline harness. */
       labelOf: initialOf,
+      /** The row's click decision; exposed so the offline harness tests the real rule rather than a copy. */
+      rowClickToggles: rowClickToggles,
     };
   },
 });

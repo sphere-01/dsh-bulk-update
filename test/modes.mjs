@@ -724,6 +724,20 @@ await probe('one update among many is reported as an update, not as all-current'
   check(installed.length > 0, 'the panel shows a normal summary, not the all-current notice')
 })
 
+await probe('the row hit test ignores clicks that land on a control', async () => {
+  // The rule the row uses, read from the plugin rather than restated here: a
+  // click in the row's free area toggles, a click that starts on a control is
+  // left to that control, which already handled it.
+  const plugin = await load()
+  const element = (ancestor) => ({ closest: (selector) => (ancestor !== null && selector.includes(ancestor) ? {} : null) })
+  equal(plugin.rowClickToggles(element(null), false), true, 'a click on the row itself toggles')
+  equal(plugin.rowClickToggles(element('input'), false), false, 'a click on the box is left to its own onChange')
+  equal(plugin.rowClickToggles(element('button'), false), false, 'a click on a button in the row is left alone')
+  equal(plugin.rowClickToggles(element('a'), false), false, 'a click on a link in the row is left alone')
+  equal(plugin.rowClickToggles(element(null), true), false, 'a disabled row ignores clicks')
+  equal(plugin.rowClickToggles(null, false), false, 'a click without a usable target toggles nothing')
+})
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
