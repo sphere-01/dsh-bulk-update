@@ -1,5 +1,7 @@
 # dsh-bulk-update
 
+简体中文 | [English](README.en.md)
+
 在 DSH 的插件页加一个**「批量更新」**标签页：勾选你自己安装的第三方插件，检查哪些有新版本，然后一键按顺序更新完。
 
 它通过 DSH 自带的 `pluginManager` 服务（`listBundles`、`listVersions`、`updateBundle`）工作，**不后台检查、不自动更新、没有第二套安装器**——你不点「一键更新」，它什么都不改。
@@ -10,25 +12,30 @@ DSH 原本只能一个一个插件地点开、检查、更新。装了十几个�
 
 ## 安装
 
+**从 npm 安装（推荐）**：
+
+```
+dsh plugin --profile desktop add dsh-bulk-update
+```
+
+这样装完之后，这个插件自己也能被「批量更新」自动更新。
+
+**从 Git 安装**（想锁定某个具体版本时）：
+
 ```
 dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.0.0
 ```
 
-DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.0.0`，方便阅读。
+DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.0.0`，方便阅读。标签不接受时，用 `git rev-parse v1.0.0` 打印出的完整 40 位 commit 替换它。
 
-如果这条命令报错（部分 Git 版本不接受标签），改用完整的 40 位 commit：
-
-```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#95c54702aa337bd09dc799189d1cff8387b4c561
-```
-
-装完后**重启一次 DSH**（Host 半侧需要新的加载世代），然后在插件页应该能看到「批量更新」标签。
+装完后刷新页面，插件页就会出现「批量更新」标签。
 
 > 也可以把仓库克隆下来，用本地目录方式安装，适合你想改代码的情况。
 
 ### 怎么更新到新版本
 
-这个插件从 Git 安装，所以**不能被"批量更新"它自己更新**（Git 仓库没有版本列表可以查询）。有新版本时：
+- **从 npm 装的**：和其它插件一样，用「批量更新」自己更新，或者 `dsh plugin --profile desktop add dsh-bulk-update@latest`
+- **从 Git 装的**：它不能被自己更新（Git 仓库没有版本列表可查），需要卸载重装：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-bulk-update
@@ -82,7 +89,7 @@ DSH 自带的插件、官方按需捆绑包、以及没有 bundle 声明的依�
 ```bash
 node --check client.js
 node test/harness.mjs   # 基础路径与已修复的缺陷
-node test/modes.mjs     # 26 个真实使用场景
+node test/modes.mjs     # 32 个真实使用场景
 ```
 
 测试用 mock 的 `pluginManager` 驱动，不需要装 DSH 也能跑。

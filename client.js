@@ -17,10 +17,15 @@ window.__ModuleLoader__.load({
     /** Where the ticked packages are remembered, so a reload keeps the choice. */
     const STORAGE_KEY = 'dsh-bulk-update:selection';
     /**
-     * How many registry lookups may overlap. Checking is read-only, so it parallelises; installing cannot, because
-     * the Host serialises `updateBundle` on the profile's `package.json` lock.
+     * How many packages to check at once.
+     *
+     * This is not the only concurrency in play: the Host answers one `listVersions` by running `pnpm view` once for
+     * the version list and then once per newer version, up to its `versionListLimit` (20 by default), with its own
+     * `versionLookupConcurrency` (4). Two packages here therefore start up to eight pnpm processes that each parse a
+     * dependency tree, which is the whole cost of a check on a profile whose plugins publish hundreds of versions.
+     * One is the calmest setting; two halves the wall-clock time against one and still leaves half the machine idle.
      */
-    const CHECK_CONCURRENCY = 4;
+    const CHECK_CONCURRENCY = 2;
     /**
      * How long a finished check stays usable. A run reuses an answer this recent instead of asking again, so pressing
      * Check and then Update does not query every package twice. Older answers are re-read: a release that appeared
@@ -82,6 +87,7 @@ window.__ModuleLoader__.load({
       stopped: '下一次更新结束后停止。',
       incompatibleSkipped: '跳过 {name}：{version} 不兼容当前 DSH',
       prereleaseNote: '只选正式版：预发布版本和已弃用版本不会被自动选中。',
+      slowCheckHint: '插件较多时第一次检查会比较慢：每个包都要查一次版本列表，再逐个版本核对兼容性。',
       leftCount: '另有 {count} 个新版本未列出',
     };
 
@@ -135,6 +141,7 @@ window.__ModuleLoader__.load({
       stopped: 'Stopping after the update in flight finishes.',
       incompatibleSkipped: 'Skipped {name}: {version} does not accept this DSH',
       prereleaseNote: 'Stable releases only: prereleases and deprecated versions are never selected automatically.',
+      slowCheckHint: 'The first check of a large profile is slow: each package costs a version-list lookup plus one per newer version to test compatibility.',
       leftCount: '{count} earlier newer versions are not listed',
     };
 
@@ -330,6 +337,9 @@ window.__ModuleLoader__.load({
        * @returns the stored check entry, so a run can reuse it without asking again.
        */
       const checkOne = async (name) => {
+        // One publish for the in-flight mark, one for the answer. Each publish
+        // copies the whole check table, so two per package on a 17-plugin profile
+        // copied it 34 times; the copy is the cost, not the network call.
         patch({ checks: { ...state().checks, [name]: { phase: 'checking' } } });
         let entry;
         try {
@@ -345,24 +355,50 @@ window.__ModuleLoader__.load({
         return entry;
       };
 
+      /** Look one package up without publishing; the batch publishes when it is done. */
+      const checkOneQuiet = async (name) => {
+        try {
+          const answer = await ctx.remote.pluginManager.listVersions(name, {});
+          return answer.ok
+            ? { phase: 'done', list: answer.value, checkedAt: Date.now() }
+            : { phase: 'done', failure: failureText(answer), checkedAt: Date.now() };
+        } catch (error) {
+          return { phase: 'done', failure: thrownText(error), checkedAt: Date.now() };
+        }
+      };
+
       /**
-       * Check the named packages with at most `limit` registry lookups in flight.
+       * Check many packages, publishing each answer as it lands.
        *
-       * Only the checking runs in parallel: `listVersions` reads the registry and writes nothing, so several may
-       * overlap. Installation may not: the Host holds the profile's `package.json` lock for a whole `updateBundle`,
-       * and a second concurrent install would wait out that lock and then race the same lockfile.
+       * A per-package publish is what lets a row show its result the moment that
+       * package is done, instead of the whole list filling in at once after the
+       * last lookup. The store copies the check table on every publish, which is
+       * cheap next to a registry round trip, so the earlier batching was trading
+       * the only visible progress for a saving nobody could feel.
+       *
+       * Only the checking runs in parallel: `listVersions` reads the registry and
+       * writes nothing, so several may overlap. Installation may not: the Host
+       * holds the profile's `package.json` lock for a whole `updateBundle`, and a
+       * second concurrent install would wait out that lock and race the lockfile.
+       * @param names The package names to check.
+       * @param limit The most lookups in flight.
+       * @returns the answers, keyed by package name.
        */
-      const checkMany = async (names, limit = CHECK_CONCURRENCY) => {
+      const checkBatch = async (names, limit = CHECK_CONCURRENCY) => {
+        const results = {};
         const queue = [...names];
         const worker = async () => {
           while (queue.length > 0) {
             if (disposed || stopRequested) return;
             const name = queue.shift();
             if (name === undefined) return;
-            await checkOne(name);
+            const entry = await checkOneQuiet(name);
+            results[name] = entry;
+            if (!disposed) patch({ checks: { ...state().checks, [name]: entry } });
           }
         };
         await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), queue.length) }, worker));
+        return results;
       };
 
       /** Replace one package with a version the Host already answered for. */
@@ -427,7 +463,7 @@ window.__ModuleLoader__.load({
               return check === undefined || check.phase !== 'done' || now - check.checkedAt >= CHECK_FRESH_MS;
             })
             .map((row) => row.name);
-          await checkMany(stale);
+          await checkBatch(stale);
           const planned = state().checks;
           for (const row of targets) {
             if (disposed || stopRequested) break;
@@ -467,11 +503,11 @@ window.__ModuleLoader__.load({
           const replaced = new Set(state().run.results
             .filter((result) => result.ok === true && result.skipped !== true)
             .map((result) => result.name));
-          await checkMany([...replaced]);
+          await checkBatch([...replaced]);
         } finally {
           busy = false;
           // The flag belongs to this run alone. Clearing only the store's notice left it set for ever, and every
-          // later `checkMany` returns on its first test, so Check quietly stopped doing anything until the next run
+          // later `checkBatch` returns on its first test, so Check quietly stopped doing anything until the next run
           // reset it. It is cleared here, not before the re-check above, so a stopped run does not check again.
           stopRequested = false;
           if (!disposed) patch({ stopped: false });
@@ -500,7 +536,7 @@ window.__ModuleLoader__.load({
         store,
         titleOf,
         load,
-        checkMany,
+        checkBatch,
         runSelected,
         toggle,
         selectAll,
@@ -543,17 +579,22 @@ window.__ModuleLoader__.load({
 .bu-allCurrent{color:var(--dsw-alias-state-success-primary);font-size:13px;font-weight:500}
 .bu-summary{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0;font-variant-numeric:tabular-nums}
 .bu-count{color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}
-.bu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.bu-row{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);line-height:18px}
+.bu-list{list-style:none;margin:0;padding:0;border:.5px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.bu-row{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;line-height:18px;position:relative}
+/* One hairline between rows instead of a box around each: a stack of bordered
+   cards read as a ladder of lines. The rule belongs to the row below it, so the
+   card's own top edge is never doubled, and it is inset to clear the rounded
+   corners. */
+.bu-row + .bu-row{box-shadow:inset 0 .5px 0 var(--dsw-alias-border-l1)}
 .bu-row[data-off=true]{opacity:.62}
 .bu-row[data-clickable=true]{cursor:pointer}
 .bu-row[data-clickable=true]:hover{background:var(--dsw-alias-bg-layer-2)}
 .bu-row[data-clickable=true] .bu-check{cursor:pointer}
 .bu-check{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
 .bu-check:disabled{cursor:default}
-.bu-enabled{font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;white-space:nowrap;border:.5px solid transparent;cursor:default;user-select:none}
-.bu-enabled[data-on=true]{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);border-color:color-mix(in srgb, var(--dsw-alias-state-success-primary) 30%, transparent)}
-.bu-enabled[data-on=false]{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
+.bu-enabled{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-width:52px;font-size:11px;line-height:16px;white-space:nowrap;color:var(--dsw-alias-label-secondary);cursor:default;user-select:none}
+.bu-enabled::before{content:"";width:5px;height:5px;border-radius:50%;flex:none;background:var(--dsw-alias-state-idle-primary)}
+.bu-enabled[data-on=true]::before{background:var(--dsw-alias-state-success-primary)}
 .bu-art-frame{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--dsw-alias-label-secondary)}
 .bu-art{width:28px;height:28px;border-radius:6px;object-fit:contain;display:block}
 .bu-art-fallback{display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600;line-height:1;user-select:none}
@@ -573,7 +614,10 @@ window.__ModuleLoader__.load({
 .bu-run-title{margin:0;font-weight:600;font-size:13px}
 .bu-track{height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
 .bu-fill{height:100%;background:var(--dsw-alias-brand-primary);transition:width .2s ease}
-.bu-results{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.bu-results{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:3px;max-height:168px;overflow-y:auto;overscroll-behavior:contain}
+.bu-results::-webkit-scrollbar{width:8px}
+.bu-results::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:4px}
+.bu-results::-webkit-scrollbar-track{background:transparent}
 .bu-result{display:flex;gap:8px;align-items:baseline;font-size:12px;line-height:18px;flex-wrap:wrap}
 .bu-result b{font-weight:500;overflow-wrap:anywhere}
 .bu-empty{margin:0;color:var(--dsw-alias-label-secondary)}
@@ -587,6 +631,14 @@ window.__ModuleLoader__.load({
 
     function fill(template, values) {
       return String(template).replace(/\{(\w+)\}/g, (match, key) => (values[key] === undefined ? match : String(values[key])));
+    }
+
+    /** Insert the tab's stylesheet once per mounted tab, and let React keep it across renders. */
+    function StyleOnce() {
+      // An empty component whose only job is to keep the module-level CSS string
+      // in one element. Its identity never changes, so React reuses the element
+      // instead of replacing it on every parent render.
+      return h('style', null, CSS);
     }
 
     function RowStatus({ row, check, t }) {
@@ -650,7 +702,12 @@ window.__ModuleLoader__.load({
         });
     }
 
-    function PluginRow({ row, check, checked, busy, t, titleOf, onToggle }) {
+    /**
+     * One row. Wrapped in `React.memo` below so a change to one plugin's check
+     * does not re-render the other sixteen: a check publishes twice per package,
+     * and without this every publish redrew the whole list.
+     */
+    function PluginRowView({ row, check, checked, busy, t, titleOf, onToggle }) {
       const candidate = check === undefined || check.phase !== 'done' ? undefined : updateCandidate(check.list);
       const disabled = busy || !autoUpdatable(row);
       // The row's free area toggles the tick, so clicking the artwork, the name
@@ -699,6 +756,29 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * Compare the props that actually decide a row's output. `t`, `titleOf` and
+     * `onToggle` are stable references from the controller, so they are compared
+     * as-is; `row`, `check`, `checked` and `busy` are what change.
+     */
+    function rowPropsEqual(a, b) {
+      return a.row === b.row
+        && a.check === b.check
+        && a.checked === b.checked
+        && a.busy === b.busy
+        && a.t === b.t
+        && a.titleOf === b.titleOf
+        && a.onToggle === b.onToggle;
+    }
+
+    // `memo` is used when the page's React provides it, and skipped when it does
+    // not: the row is correct either way, and a bare `React.memo(...)` call would
+    // blank the whole tab on a runtime without it. The tab's real saving comes
+    // from publishing once per batch rather than twice per package.
+    const PluginRow = typeof React.memo === 'function'
+      ? React.memo(PluginRowView, rowPropsEqual)
+      : PluginRowView;
+
     function RunPanel({ run, t, onStop }) {
       // The panel keeps its seat before the list has ever run, showing the idle
       // line instead of disappearing. Hiding it made the list jump down the first
@@ -740,9 +820,10 @@ window.__ModuleLoader__.load({
                       ? fill(t('runAllCurrent'), { count: skipped })
                       : fill(t('runSummary'), { done, total, ok, failed }),
         ),
-        // When every row was skipped the list restates the same thing fifteen
-        // times; the summary above already said it.
-        results.length === 0 || nothingToDo ? null : h('ul', { className: 'bu-results' }, results.map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
+        // Results arrive in run order and are drawn newest first, so the line you
+        // are waiting for stays at the top of a capped, scrolling box instead of
+        // pushing the panel taller with every plugin.
+        results.length === 0 || nothingToDo ? null : h('ul', { className: 'bu-results' }, [...results].reverse().map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
           h('b', null, result.name),
           result.skipped === true
             ? h('span', { className: 'bu-idle' }, t('updateSkipped'))
@@ -779,9 +860,14 @@ window.__ModuleLoader__.load({
       }).length;
 
       const onCheck = async () => {
+        // Every listable plugin is checked, ticked or not: the tick decides what
+        // gets installed, not what gets looked at. The cost of that is bounded by
+        // checking one package at a time, not by narrowing the list.
+        const targets = updatable.map((row) => row.name);
+        if (targets.length === 0) return;
         setChecking(true);
         try {
-          await actions.checkMany(updatable.map((row) => row.name));
+          await actions.checkBatch(targets);
         } finally {
           if (mounted.current) setChecking(false);
         }
@@ -802,7 +888,10 @@ window.__ModuleLoader__.load({
         .sort((a, b) => b - a)[0];
 
       return h('div', { className: 'bu-root' },
-        h('style', null, CSS),
+        // The stylesheet is mounted once for the package, not on every render:
+        // re-creating this element whenever the controller published a change
+        // made the tab rewrite its whole style sheet dozens of times per check.
+        h(StyleOnce, null),
         h('div', { className: 'bu-head' },
           h('h2', { className: 'bu-title' }, t('heading')),
           h('p', { className: 'bu-intro' }, t('intro')),
@@ -862,6 +951,9 @@ window.__ModuleLoader__.load({
           onToggle: actions.toggle,
         }))),
         state.rows.length === 0 ? null : h('p', { className: 'bu-note' }, t('prereleaseNote')),
+        // A check takes a while on a large profile. Saying so while it runs is the
+        // difference between "working" and "frozen".
+        checking ? h('p', { className: 'bu-note' }, t('slowCheckHint')) : null,
       );
     }
 
@@ -884,7 +976,7 @@ window.__ModuleLoader__.load({
             store: controller.store,
             actions: {
               load: controller.load,
-              checkMany: controller.checkMany,
+              checkBatch: controller.checkBatch,
               runSelected: controller.runSelected,
               toggle: controller.toggle,
               selectAll: controller.selectAll,

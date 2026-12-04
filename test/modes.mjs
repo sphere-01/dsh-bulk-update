@@ -505,7 +505,7 @@ await probe('concurrent checks of the same plugin do not interleave badly', asyn
   const { face } = await boot(host)
   await face.actions.load()
   // The page's Check and a run's own check may both be triggered.
-  const a = face.actions.checkMany(['pkg-a'])
+  const a = face.actions.checkBatch(['pkg-a'])
   const b = face.actions.runSelected()
   await Promise.all([a, b])
   const state = face.store.getSnapshot()
@@ -554,7 +554,7 @@ await probe('the tab keeps working after its controller is disposed', async () =
   dispose()
   // A disposed controller must publish nothing and must not throw.
   await face.actions.load()
-  await face.actions.checkMany(['pkg-a'])
+  await face.actions.checkBatch(['pkg-a'])
   const state = face.store.getSnapshot()
   check(state !== undefined, 'the store is still readable after disposal')
   equal(state.status, 'ready', 'a disposed controller does not change its snapshot')
@@ -616,7 +616,7 @@ await probe('a run reuses a check taken moments ago instead of asking twice', as
   face.actions.selectAll(true)
   // Press Check first, then Update: the registry must be asked once per package
   // to decide, plus once for each package that actually changed afterwards.
-  await face.actions.checkMany(['pkg-a', 'pkg-b'])
+  await face.actions.checkBatch(['pkg-a', 'pkg-b'])
   equal(
     calls.filter((call) => call.startsWith('listVersions')).length,
     2,
@@ -644,7 +644,7 @@ await probe('a run re-checks a package whose answer is stale', async () => {
   face.actions.selectAll(true)
   // Age the stored answer past the freshness window, the way an answer carried
   // over from an earlier session would be.
-  await face.actions.checkMany(['pkg-a'])
+  await face.actions.checkBatch(['pkg-a'])
   const before = face.store.getSnapshot()
   face.store.patch({
     checks: { 'pkg-a': { ...before.checks['pkg-a'], checkedAt: Date.now() - 10 * 60 * 1000 } },
@@ -736,6 +736,54 @@ await probe('the row hit test ignores clicks that land on a control', async () =
   equal(plugin.rowClickToggles(element('a'), false), false, 'a click on a link in the row is left alone')
   equal(plugin.rowClickToggles(element(null), true), false, 'a disabled row ignores clicks')
   equal(plugin.rowClickToggles(null, false), false, 'a click without a usable target toggles nothing')
+})
+
+await probe('run results keep run order, so the panel can draw them newest first', async () => {
+  const host = healthy(['pkg-a', 'pkg-b', 'pkg-c'])
+  host.listVersions = async (name) => listed(name === 'pkg-b' ? [] : [stable('2.0.0')])
+  host.updateBundle = async (name, version) => {
+    await new Promise((resolve) => { setTimeout(resolve, 5) })
+    return applied(name, version)
+  }
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  // The stored order stays the run's own; the panel reverses it for display.
+  // Keeping the array in run order means a later reader can still tell which
+  // result came first, which the reverse-for-display approach would lose.
+  equal(
+    state.run.results.map((result) => result.name),
+    ['pkg-a', 'pkg-b', 'pkg-c'],
+    'results stay in the order the run produced them',
+  )
+  equal(
+    [...state.run.results].reverse().map((result) => result.name),
+    ['pkg-c', 'pkg-b', 'pkg-a'],
+    'drawing them reversed puts the newest first, which is what the panel does',
+  )
+  equal(state.run.results.length, 3, 'every package has a result')
+})
+
+await probe('each check lands as its own publish, so rows fill in as they finish', async () => {
+  const host = healthy(['pkg-a', 'pkg-b', 'pkg-c'])
+  const { face } = await boot(host)
+  await face.actions.load()
+
+  // Count publishes while the batch runs, and what the store held at each one.
+  const sizes = []
+  const realPatch = face.store.patch
+  face.store.patch = (fields) => {
+    realPatch(fields)
+    if (fields.checks !== undefined) sizes.push(Object.keys(fields.checks).length)
+  }
+  await face.actions.checkBatch(['pkg-a', 'pkg-b', 'pkg-c'])
+  face.store.patch = realPatch
+
+  // Three packages, three publishes, each adding exactly one answer. A single
+  // publish of all three would mean the list filled in only at the very end.
+  equal(sizes, [1, 2, 3], 'one publish per answer, growing as each lookup lands')
 })
 
 // ---------------------------------------------------------------------------

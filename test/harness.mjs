@@ -208,7 +208,7 @@ assert.equal(plugin.labelOf('@michengai/dsh-skills-manager'), 'SM', 'a scoped na
 
 // --- checking ------------------------------------------------------------
 calls.length = 0
-await face.actions.checkMany(['third-party-old', 'third-party-current'])
+await face.actions.checkBatch(['third-party-old', 'third-party-current'])
 state = face.store.getSnapshot()
 assert.equal(
   state.checks['third-party-old'].phase, 'done',
@@ -239,7 +239,7 @@ assert.deepEqual(
       await new Promise((resolve) => { setTimeout(resolve, 1) })
       return { ok: true, value: { status: 'refused', problem: 'not-updatable', reason: 'probe', attempts: [] } }
     }
-    await face.actions.checkMany(names, 4)
+    await face.actions.checkBatch(names, 4)
     remote.pluginManager.listVersions = original
     assert.equal(asked.length, count, `all ${count} packages are asked, none lost`)
     assert.deepEqual([...asked].sort(), [...names].sort(), `the ${count} asked are exactly the names given`)
@@ -259,12 +259,12 @@ const slowCheck = async (name) => {
 }
 const listVersionsForReal = remote.pluginManager.listVersions
 remote.pluginManager.listVersions = slowCheck
-await face.actions.checkMany(['a', 'b', 'c', 'd', 'e', 'f'], 4)
+await face.actions.checkBatch(['a', 'b', 'c', 'd', 'e', 'f'], 4)
 assert.ok(peak > 1, `checks overlap (peak in flight: ${peak})`)
 assert.ok(peak <= 4, `no more than the bound run at once (peak in flight: ${peak})`)
 // Restore the per-package answers the rest of this file asserts on.
 remote.pluginManager.listVersions = listVersionsForReal
-await face.actions.checkMany(['third-party-old', 'third-party-current'])
+await face.actions.checkBatch(['third-party-old', 'third-party-current'])
 
 // --- picking the candidate ----------------------------------------------
 const candidateOf = (name) => face.store.getSnapshot().checks[name].list.versions.find((version) => version.bundle === true
@@ -347,7 +347,7 @@ remote.pluginManager.listVersions = async (name) => ({
     omitted: 0,
   },
 })
-await face.actions.checkMany(['third-party-current', 'third-party-old'])
+await face.actions.checkBatch(['third-party-current', 'third-party-old'])
 const selectedNow = face.store.getSnapshot().selected
 const withUpdate = selectedNow.filter((name) => {
   const check = face.store.getSnapshot().checks[name]
@@ -415,7 +415,7 @@ assert.ok(
 assert.equal(state.stopped, false, 'the running notice is cleared once the run has ended')
 
 // --- a stop must not disable Check for the rest of the session -----------
-// Stopping sets a run-scoped flag that every `checkMany` worker tests first. If
+// Stopping sets a run-scoped flag that every `checkBatch` worker tests first. If
 // the run never clears it, Check returns immediately on every later click and
 // silently asks the Host nothing. Stop is only reachable during a run, so this
 // drives the real path: a run, stopped mid-install, then another Check.
@@ -455,7 +455,7 @@ assert.equal(state.stopped, false, 'the running notice is cleared once the run h
 
   // The next Check must really run again, not return on a stale flag.
   asked.length = 0
-  await face.actions.checkMany(names)
+  await face.actions.checkBatch(names)
   assert.deepEqual(
     [...asked].sort(),
     [...names].sort(),
