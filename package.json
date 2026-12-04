@@ -16,6 +16,10 @@
     "url": "git+https://github.com/sphere-01/dsh-bulk-update.git"
   },
   "bugs": "https://github.com/sphere-01/dsh-bulk-update/issues",
+  "author": "sphere-01",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "index.js",
   "icon": "./icon.svg",
