@@ -609,6 +609,81 @@ await probe('a tick survives repeated refreshes and the run it enables', async (
   )
 })
 
+await probe('a run reuses a check taken moments ago instead of asking twice', async () => {
+  const host = healthy(['pkg-a', 'pkg-b'])
+  const { face, calls } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  // Press Check first, then Update: the registry must be asked once per package
+  // to decide, plus once for each package that actually changed afterwards.
+  await face.actions.checkMany(['pkg-a', 'pkg-b'])
+  equal(
+    calls.filter((call) => call.startsWith('listVersions')).length,
+    2,
+    'the explicit check asks both packages',
+  )
+
+  calls.length = 0
+  await face.actions.runSelected()
+  equal(
+    calls.filter((call) => call.startsWith('listVersions')).length,
+    2,
+    'the run reuses the fresh checks and only re-reads the two it replaced, not four times',
+  )
+  equal(
+    calls.filter((call) => call.startsWith('updateBundle')).length,
+    2,
+    'and both packages are still installed',
+  )
+})
+
+await probe('a run re-checks a package whose answer is stale', async () => {
+  const host = healthy(['pkg-a'])
+  const { face, calls } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  // Age the stored answer past the freshness window, the way an answer carried
+  // over from an earlier session would be.
+  await face.actions.checkMany(['pkg-a'])
+  const before = face.store.getSnapshot()
+  face.store.patch({
+    checks: { 'pkg-a': { ...before.checks['pkg-a'], checkedAt: Date.now() - 10 * 60 * 1000 } },
+  })
+  calls.length = 0
+  await face.actions.runSelected()
+  // Once to decide (stale), once after the install to show the new version.
+  equal(
+    calls.filter((call) => call.startsWith('listVersions')).length,
+    2,
+    'a stale answer is asked again rather than trusted',
+  )
+  check(
+    calls.filter((call) => call.startsWith('updateBundle')).length === 1,
+    'the stale check still leads to an install',
+  )
+})
+
+await probe('the enabled column reports the profile state per row', async () => {
+  const host = healthy([])
+  host.listBundles = async () => ({
+    ok: true,
+    value: [bundle('pkg-on'), bundle('pkg-off', { enabled: false })],
+  })
+  const { face } = await boot(host)
+  await face.actions.load()
+  const rows = face.store.getSnapshot().rows
+  equal(
+    rows.map((row) => [row.name, row.enabled]),
+    [['pkg-off', false], ['pkg-on', true]],
+    'each row keeps whether the profile switches it on',
+  )
+  equal(
+    face.store.getSnapshot().rows.filter((row) => row.enabled).length,
+    1,
+    'the summary can count the enabled rows from the same field',
+  )
+})
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------

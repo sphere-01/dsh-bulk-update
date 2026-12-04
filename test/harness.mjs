@@ -379,7 +379,9 @@ assert.equal(
 calls.length = 0
 const slowUpdate = async (name, version) => {
   calls.push(`updateBundle:${name}@${version}`)
-  await new Promise((resolve) => { setTimeout(resolve, 20) })
+  // Long enough that the stop below lands inside the first install rather than
+  // after the whole batch, which is what makes "stopped early" observable.
+  await new Promise((resolve) => { setTimeout(resolve, 120) })
   return { ok: true, value: { from: '1.0.0', to: version, step: 'install', result: { changed: true, application: 'applied', stage: 'install', target: name } } }
 }
 remote.pluginManager.updateBundle = slowUpdate
@@ -395,6 +397,10 @@ remote.pluginManager.listVersions = async (name) => ({
   },
 })
 face.actions.selectAll(true)
+// A check this recent is reused, so the run goes straight to installing; the
+// stop then lands mid-install, which is the case this asserts. Without the
+// fresh check the stop would land during the check phase instead.
+calls.length = 0
 const runOne = face.actions.runSelected()
 // Ask to stop once the first install is certainly in flight.
 await new Promise((resolve) => { setTimeout(resolve, 40) })

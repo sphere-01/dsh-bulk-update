@@ -21,6 +21,12 @@ window.__ModuleLoader__.load({
      * the Host serialises `updateBundle` on the profile's `package.json` lock.
      */
     const CHECK_CONCURRENCY = 4;
+    /**
+     * How long a finished check stays usable. A run reuses an answer this recent instead of asking again, so pressing
+     * Check and then Update does not query every package twice. Older answers are re-read: a release that appeared
+     * since then must not be reported as absent.
+     */
+    const CHECK_FRESH_MS = 5 * 60 * 1000;
 
     // ---------------------------------------------------------------------
     // Copy
@@ -51,6 +57,10 @@ window.__ModuleLoader__.load({
       checkFailed: '检查失败：{reason}',
       notUpdatable: 'Git 安装，不能自动更新',
       notUpdatableHint: '从 Git 安装的插件只能手动换到另一个提交。',
+      enabled: '已启用',
+      enabledShort: '启用',
+      disabledShort: '停用',
+      disabledHint: '已安装但在 profile 里没有启用。更新它会装上，但启用与否仍由插件页决定。',
       summary: '共 {total} 个插件 · 已启用 {enabled} 个 · 已勾选 {selected} 个 · {updates}',
       updatesNone: '尚未检查更新',
       updatesChecking: '正在检查…',
@@ -98,6 +108,10 @@ window.__ModuleLoader__.load({
       checkFailed: 'Check failed: {reason}',
       notUpdatable: 'Installed from Git, cannot update automatically',
       notUpdatableHint: 'A plugin installed from Git only moves to another commit by hand.',
+      enabled: 'Enabled',
+      enabledShort: 'on',
+      disabledShort: 'off',
+      disabledHint: 'Installed but not switched on in this profile. Updating it installs the package; switching it on stays the Plugins page decision.',
       summary: '{total} plugins · {enabled} enabled · {selected} selected · {updates}',
       updatesNone: 'not checked yet',
       updatesChecking: 'checking…',
@@ -369,13 +383,15 @@ window.__ModuleLoader__.load({
       /**
        * Check the ticked packages, then update each one that has a newer stable release, in list order.
        *
-       * Every target is checked again at the start: a check kept from an earlier moment may predate the release that
-       * now exists, and skipping on it would report "no update" for a plugin that has one. The checks overlap, the
-       * installs do not. A failed install is recorded and the run continues, so one plugin cannot strand the rest.
+       * A target whose check finished within `CHECK_FRESH_MS` reuses that answer, so pressing Check and then Update
+       * asks the registry once rather than twice. Anything older, or never checked, is queried again: an answer from
+       * an earlier moment may predate the release that now exists, and skipping on it would report "no update" for a
+       * plugin that has one. The checks overlap, the installs do not. A failed install is recorded and the run
+       * continues, so one plugin cannot strand the rest.
        */
       const runSelected = async () => {
         if (busy) return;
-        const { rows, selected } = state();
+        const { rows, selected, checks } = state();
         const targets = rows.filter((row) => selected.includes(row.name) && autoUpdatable(row));
         if (targets.length === 0) {
           patch({ run: { phase: 'done', total: 0, done: 0, results: [], nothing: true } });
@@ -385,7 +401,14 @@ window.__ModuleLoader__.load({
         stopRequested = false;
         patch({ run: { phase: 'preparing', total: targets.length, done: 0, results: [], current: null }, stopped: false });
         try {
-          await checkMany(targets.map((row) => row.name));
+          const now = Date.now();
+          const stale = targets
+            .filter((row) => {
+              const check = checks[row.name];
+              return check === undefined || check.phase !== 'done' || now - check.checkedAt >= CHECK_FRESH_MS;
+            })
+            .map((row) => row.name);
+          await checkMany(stale);
           const planned = state().checks;
           for (const row of targets) {
             if (disposed || stopRequested) break;
@@ -419,9 +442,13 @@ window.__ModuleLoader__.load({
           }
           if (disposed) return;
           patch({ run: { ...state().run, phase: stopRequested ? 'stopped' : 'done', current: null } });
-          // The versions that just changed are read again, so the list shows the new installs.
-          await checkMany(state().rows.filter((row) => state().selected.includes(row.name) && autoUpdatable(row))
-            .map((row) => row.name));
+          // Re-read only the versions this run actually replaced, so their rows
+          // show the new installs. Re-checking every ticked package here asked
+          // the registry a second time for packages that did not change.
+          const replaced = new Set(state().run.results
+            .filter((result) => result.ok === true && result.skipped !== true)
+            .map((result) => result.name));
+          await checkMany([...replaced]);
         } finally {
           busy = false;
           // The flag belongs to this run alone. Clearing only the store's notice left it set for ever, and every
@@ -488,10 +515,13 @@ window.__ModuleLoader__.load({
 .bu-summary{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0;font-variant-numeric:tabular-nums}
 .bu-count{color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}
 .bu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.bu-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);line-height:18px}
+.bu-row{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);line-height:18px}
 .bu-row[data-off=true]{opacity:.62}
 .bu-check{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
 .bu-check:disabled{cursor:default}
+.bu-enabled{font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;white-space:nowrap;border:.5px solid transparent;cursor:default;user-select:none}
+.bu-enabled[data-on=true]{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);border-color:color-mix(in srgb, var(--dsw-alias-state-success-primary) 30%, transparent)}
+.bu-enabled[data-on=false]{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
 .bu-art-frame{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:none;color:var(--dsw-alias-label-secondary)}
 .bu-art{width:20px;height:20px;border-radius:4px;object-fit:contain;display:block}
 .bu-art-fallback{display:flex;align-items:center;justify-content:center;border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600;line-height:1;user-select:none}
@@ -514,7 +544,7 @@ window.__ModuleLoader__.load({
 .bu-result b{font-weight:500;overflow-wrap:anywhere}
 .bu-empty{margin:0;color:var(--dsw-alias-label-secondary)}
 .bu-fail{display:flex;align-items:center;gap:10px;color:var(--dsw-alias-state-error-primary)}
-@media (max-width:520px){.bu-row{grid-template-columns:auto auto minmax(0,1fr)}.bu-right{grid-column:2 / -1;justify-content:flex-start;flex-wrap:wrap}}
+@media (max-width:560px){.bu-row{grid-template-columns:auto auto auto minmax(0,1fr)}.bu-right{grid-column:3 / -1;justify-content:flex-start;flex-wrap:wrap}}
 `;
 
     // ---------------------------------------------------------------------
@@ -598,6 +628,13 @@ window.__ModuleLoader__.load({
           'aria-label': titleOf(row),
           onChange: (event) => { onToggle(row.name, event.target.checked); },
         }),
+        // Whether the profile switches this bundle on, between the tick and the artwork. It is a state, not a
+        // control: turning a plugin on or off belongs on the Plugins page, which owns that decision.
+        h('span', {
+          className: 'bu-enabled',
+          'data-on': String(row.enabled),
+          title: row.enabled ? t('enabled') : t('disabledHint'),
+        }, row.enabled ? t('enabledShort') : t('disabledShort')),
         h('span', { className: 'bu-art-frame', 'aria-hidden': true },
           h(PluginArtwork, { src: row.icon, name: row.name, size: 20 }),
         ),
