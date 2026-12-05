@@ -771,19 +771,37 @@ await probe('each check lands as its own publish, so rows fill in as they finish
   const { face } = await boot(host)
   await face.actions.load()
 
-  // Count publishes while the batch runs, and what the store held at each one.
-  const sizes = []
+  // Count publishes while the batch runs, and what each row's phase was at each
+  // one. A batch opens with every row marked in flight, then one publish per
+  // answer; the row count alone stops being a useful gauge once that opening
+  // mark exists, so this reads the phases the row actually renders.
+  const phases = []
   const realPatch = face.store.patch
   face.store.patch = (fields) => {
     realPatch(fields)
-    if (fields.checks !== undefined) sizes.push(Object.keys(fields.checks).length)
+    if (fields.checks !== undefined) {
+      phases.push(['pkg-a', 'pkg-b', 'pkg-c'].map((name) => {
+        const check = fields.checks[name]
+        return check === undefined ? '-' : check.phase
+      }).join(','))
+    }
   }
   await face.actions.checkBatch(['pkg-a', 'pkg-b', 'pkg-c'])
   face.store.patch = realPatch
 
-  // Three packages, three publishes, each adding exactly one answer. A single
-  // publish of all three would mean the list filled in only at the very end.
-  equal(sizes, [1, 2, 3], 'one publish per answer, growing as each lookup lands')
+  // The first publish marks all three in flight so a re-check is visibly running;
+  // after it each answer lands on its own, which is what fills the rows in one by
+  // one instead of all at the end.
+  equal(
+    phases,
+    [
+      'checking,checking,checking',
+      'done,checking,checking',
+      'done,done,checking',
+      'done,done,done',
+    ],
+    'the batch opens with every row in flight, then answers land one at a time',
+  )
 })
 
 await probe('a run lists only what changed, not every skipped plugin', async () => {

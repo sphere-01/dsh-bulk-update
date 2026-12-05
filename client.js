@@ -56,6 +56,7 @@ window.__ModuleLoader__.load({
       latest: '最新版本',
       state: '状态',
       noCheck: '未检查',
+      rowChecking: '正在检查…',
       upToDate: '已是最新',
       updateAvailable: '可更新到 {version}',
       updateSkipped: '没有可用更新',
@@ -110,6 +111,7 @@ window.__ModuleLoader__.load({
       latest: 'Latest',
       state: 'Status',
       noCheck: 'Not checked',
+      rowChecking: 'Checking…',
       upToDate: 'Up to date',
       updateAvailable: 'Update to {version}',
       updateSkipped: 'No update available',
@@ -385,6 +387,15 @@ window.__ModuleLoader__.load({
        * @returns the answers, keyed by package name.
        */
       const checkBatch = async (names, limit = CHECK_CONCURRENCY) => {
+        if (names.length === 0) return {};
+        // Mark every target as in flight before the first lookup. Without this a
+        // second check looked frozen: each row already read "up to date", its
+        // answer came back "up to date" again, and nothing on screen moved until
+        // the whole batch finished. The mark is one publish for the batch.
+        const pending = { ...state().checks };
+        for (const name of names) pending[name] = { phase: 'checking' };
+        if (!disposed) patch({ checks: pending });
+
         const results = {};
         const queue = [...names];
         const worker = async () => {
@@ -632,6 +643,19 @@ window.__ModuleLoader__.load({
       return String(template).replace(/\{(\w+)\}/g, (match, key) => (values[key] === undefined ? match : String(values[key])));
     }
 
+    /**
+     * The moment a check finished, as `YYYY-MM-DD HH:MM`. Written out rather than
+     * localised so the same reading appears in every interface language and does
+     * not change shape between day, month and year positions.
+     * @param stamp Milliseconds since the epoch.
+     * @returns the local date and time, to the minute.
+     */
+    function formatCheckedAt(stamp) {
+      const at = new Date(stamp);
+      const pad = (value) => String(value).padStart(2, '0');
+      return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    }
+
     /** Insert the tab's stylesheet once per mounted tab, and let React keep it across renders. */
     function StyleOnce() {
       // An empty component whose only job is to keep the module-level CSS string
@@ -642,6 +666,12 @@ window.__ModuleLoader__.load({
 
     function RowStatus({ row, check, t }) {
       if (!autoUpdatable(row)) return h('span', { className: 'bu-idle' }, t('notUpdatable'));
+      // A check in flight says so. Without the middle state the row's text was
+      // identical before and after a re-check, so the pass looked like nothing
+      // happened until the whole batch landed.
+      if (check !== undefined && check.phase === 'checking') {
+        return h('span', { className: 'bu-idle' }, t('rowChecking'));
+      }
       if (check === undefined || check.phase !== 'done') return h('span', { className: 'bu-idle' }, t('noCheck'));
       if (check.failure !== undefined) {
         return h('span', { className: 'bu-bad' }, fill(t('checkFailed'), { reason: check.failure }));
@@ -934,7 +964,7 @@ window.__ModuleLoader__.load({
           h('button', { className: 'bu-btn bu-btn-quiet', type: 'button', disabled: busy, onClick: () => { actions.selectAll(true); } }, t('selectAll')),
           h('button', { className: 'bu-btn bu-btn-quiet', type: 'button', disabled: busy, onClick: () => { actions.selectAll(false); } }, t('selectNone')),
           checkedAt === undefined ? null : h('span', { className: 'bu-spacer' }),
-          checkedAt === undefined ? null : h('span', { className: 'bu-count' }, fill(t('checkedAt'), { time: new Date(checkedAt).toLocaleTimeString() })),
+          checkedAt === undefined ? null : h('span', { className: 'bu-count' }, fill(t('checkedAt'), { time: formatCheckedAt(checkedAt) })),
         ),
         state.status === 'loading' ? h('p', { className: 'bu-empty' }, t('loading')) : null,
         state.status === 'error' ? h('div', { className: 'bu-fail' },
