@@ -592,9 +592,8 @@ window.__ModuleLoader__.load({
 .bu-row[data-clickable=true] .bu-check{cursor:pointer}
 .bu-check{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
 .bu-check:disabled{cursor:default}
-.bu-enabled{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-width:52px;font-size:11px;line-height:16px;white-space:nowrap;color:var(--dsw-alias-label-secondary);cursor:default;user-select:none}
-.bu-enabled::before{content:"";width:5px;height:5px;border-radius:50%;flex:none;background:var(--dsw-alias-state-idle-primary)}
-.bu-enabled[data-on=true]::before{background:var(--dsw-alias-state-success-primary)}
+.bu-enabled{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none;border-radius:50%;cursor:default;background:var(--dsw-alias-state-idle-primary);box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent)}
+.bu-enabled[data-on=true]{background:var(--dsw-alias-state-success-primary)}
 .bu-art-frame{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--dsw-alias-label-secondary)}
 .bu-art{width:28px;height:28px;border-radius:6px;object-fit:contain;display:block}
 .bu-art-fallback{display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600;line-height:1;user-select:none}
@@ -614,7 +613,7 @@ window.__ModuleLoader__.load({
 .bu-run-title{margin:0;font-weight:600;font-size:13px}
 .bu-track{height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
 .bu-fill{height:100%;background:var(--dsw-alias-brand-primary);transition:width .2s ease}
-.bu-results{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:3px;max-height:168px;overflow-y:auto;overscroll-behavior:contain}
+.bu-results{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:3px;max-height:104px;overflow-y:auto;overscroll-behavior:contain}
 .bu-results::-webkit-scrollbar{width:8px}
 .bu-results::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:4px}
 .bu-results::-webkit-scrollbar-track{background:transparent}
@@ -732,12 +731,15 @@ window.__ModuleLoader__.load({
           onChange: (event) => { onToggle(row.name, event.target.checked); },
         }),
         // Whether the profile switches this bundle on, between the tick and the artwork. It is a state, not a
-        // control: turning a plugin on or off belongs on the Plugins page, which owns that decision.
+        // control: turning a plugin on or off belongs on the Plugins page, which owns that decision. Drawn as a
+        // dot alone — the word beside it repeated sixteen times said nothing the colour did not.
         h('span', {
           className: 'bu-enabled',
           'data-on': String(row.enabled),
           title: row.enabled ? t('enabled') : t('disabledHint'),
-        }, row.enabled ? t('enabledShort') : t('disabledShort')),
+          role: 'img',
+          'aria-label': row.enabled ? t('enabled') : t('disabledShort'),
+        }),
         h('span', { className: 'bu-art-frame', 'aria-hidden': true },
           h(PluginArtwork, { src: row.icon, name: row.name, size: 28 }),
         ),
@@ -798,6 +800,14 @@ window.__ModuleLoader__.load({
       // like a silent no-op.
       const nothingToDo = !idle && !active && run.nothing !== true && run.phase !== 'stopped'
         && failed === 0 && ok === 0 && skipped > 0;
+      // The list holds only what actually happened: an install that succeeded or
+      // failed. A package already on its newest release produced no change, and a
+      // run of eighteen plugins where one updated listed seventeen lines of noise
+      // around the single line worth reading. Newest first, so the current install
+      // stays at the top of the capped box.
+      const shownResults = [...results]
+        .filter((result) => result.skipped !== true)
+        .reverse();
       return h('section', { className: 'bu-run', 'data-idle': String(idle), 'aria-live': 'polite' },
         h('div', { className: 'bu-bar' },
           h('h3', { className: 'bu-run-title' }, t('runTitle')),
@@ -820,17 +830,15 @@ window.__ModuleLoader__.load({
                       ? fill(t('runAllCurrent'), { count: skipped })
                       : fill(t('runSummary'), { done, total, ok, failed }),
         ),
-        // Results arrive in run order and are drawn newest first, so the line you
-        // are waiting for stays at the top of a capped, scrolling box instead of
-        // pushing the panel taller with every plugin.
-        results.length === 0 || nothingToDo ? null : h('ul', { className: 'bu-results' }, [...results].reverse().map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
+        // Only the rows that changed something are listed. A plugin already on
+        // its newest release wrote nothing, and printing "no update available"
+        // for each of them buried the one or two lines that matter.
+        shownResults.length === 0 ? null : h('ul', { className: 'bu-results' }, shownResults.map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
           h('b', null, result.name),
-          result.skipped === true
-            ? h('span', { className: 'bu-idle' }, t('updateSkipped'))
-            : result.ok === true
-              ? h('span', { className: 'bu-next' }, result.restart === true ? t('runRestart') : t('runSuccess'))
-              : h('span', { className: 'bu-bad' }, `${t('runFailed')} · ${result.message === undefined ? '' : result.message}`),
-          result.ok === true && result.skipped !== true ? h('span', { className: 'bu-idle' }, `${result.from} → ${result.to}`) : null,
+          result.ok === true
+            ? h('span', { className: 'bu-next' }, result.restart === true ? t('runRestart') : t('runSuccess'))
+            : h('span', { className: 'bu-bad' }, `${t('runFailed')} · ${result.message === undefined ? '' : result.message}`),
+          result.ok === true ? h('span', { className: 'bu-idle' }, `${result.from} → ${result.to}`) : null,
         ))),
       );
     }

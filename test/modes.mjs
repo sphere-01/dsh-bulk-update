@@ -786,6 +786,35 @@ await probe('each check lands as its own publish, so rows fill in as they finish
   equal(sizes, [1, 2, 3], 'one publish per answer, growing as each lookup lands')
 })
 
+await probe('a run lists only what changed, not every skipped plugin', async () => {
+  const host = healthy(['pkg-a', 'pkg-b', 'pkg-c', 'pkg-d'])
+  // One plugin has a release; three are already current.
+  host.listVersions = async (name) => listed(name === 'pkg-b' ? [stable('2.0.0')] : [])
+  host.updateBundle = async (name, version) => applied(name, version)
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+
+  // The stored run keeps every result, including the skips: that is the record.
+  equal(
+    state.run.results.length,
+    4,
+    'the run records all four packages',
+  )
+  const shown = state.run.results.filter((result) => result.skipped !== true)
+  equal(
+    shown.map((result) => result.name),
+    ['pkg-b'],
+    'the panel has only the one line that changed something to show',
+  )
+  check(
+    state.run.results.filter((result) => result.skipped === true).length === 3,
+    'the three unchanged packages are marked skipped and left out of the list',
+  )
+})
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
