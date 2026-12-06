@@ -12,13 +12,21 @@ DSH updates one plugin at a time: open it, check it, install it. With a dozen th
 
 ## Install
 
-**From GitHub** (the only distribution channel for now):
+**From npm (recommended):**
 
 ```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.0
+dsh plugin --profile desktop add dsh-bulk-update
 ```
 
-DSH requires a Git install to pin a specific reference, not a branch name. The command above uses the version tag `v1.1.0`. If your Git rejects tags, replace it with the full 40-character commit that `git rev-parse v1.1.0` prints.
+Installed this way, the plugin can also update itself through its own Bulk update tab.
+
+**From GitHub** (when you want to pin an exact version):
+
+```
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.2
+```
+
+DSH requires a Git install to pin a specific reference, not a branch name. The command above uses the version tag `v1.1.2`. If your Git rejects tags, replace it with the full 40-character commit that `git rev-parse v1.1.2` prints.
 
 Refresh the page afterwards and the **Bulk update** tab appears on the Plugins page.
 
@@ -26,7 +34,8 @@ Refresh the page afterwards and the **Bulk update** tab appears on the Plugins p
 
 ### Updating to a newer version
 
-Installed from Git, this plugin **cannot update itself** — a Git repository publishes no version list. For a newer release:
+- **Installed from npm**: update it like any other plugin, through this tab, or run `dsh plugin --profile desktop add dsh-bulk-update@latest`
+- **Installed from Git**: it cannot update itself, because a Git repository publishes no version list. Remove and install again:
 
 ```powershell
 dsh plugin --profile desktop remove dsh-bulk-update

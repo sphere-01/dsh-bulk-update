@@ -12,13 +12,21 @@ DSH 原本只能一个一个插件地点开、检查、更新。装了十几个�
 
 ## 安装
 
-**从 GitHub 安装**（当前唯一的分发方式）：
+**从 npm 安装（推荐）**：
 
 ```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.0
+dsh plugin --profile desktop add dsh-bulk-update
 ```
 
-DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.1.0`，方便阅读。标签不接受时，用 `git rev-parse v1.1.0` 打印出的完整 40 位 commit 替换它。
+这样装完之后，这个插件自身也能被「批量更新」自动更新。
+
+**从 GitHub 安装**（想锁定某个具体版本时）：
+
+```
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.2
+```
+
+DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.1.2`，方便阅读。标签不接受时，用 `git rev-parse v1.1.2` 打印出的完整 40 位 commit 替换它。
 
 装完后刷新页面，插件页就会出现「批量更新」标签。
 
@@ -26,7 +34,8 @@ DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名�
 
 ### 怎么更新到新版本
 
-这个插件从 Git 安装，所以**不能被「批量更新」自己更新**（Git 仓库没有版本列表可以查询）。有新版本时：
+- **从 npm 装的**：和其它插件一样，用「批量更新」自己更新，或 `dsh plugin --profile desktop add dsh-bulk-update@latest`
+- **从 Git 装的**：它不能被自己更新（Git 仓库没有版本列表可查），需要卸载重装：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-bulk-update
