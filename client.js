@@ -304,7 +304,10 @@ window.__ModuleLoader__.load({
         if (state().status === 'idle') patch({ status: 'loading' });
         let answer;
         try {
-          answer = await ctx.remote.pluginManager.listBundles();
+          // DSH 0.3.0 made listBundles take one options object (`{ names? }`):
+          // passing nothing is rejected before the call reaches the Host. `{}`
+          // means every bundle, which is what this tab lists.
+          answer = await ctx.remote.pluginManager.listBundles({});
         } catch (error) {
           patch({ status: 'error', error: thrownText(error) });
           return;

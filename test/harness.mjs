@@ -71,10 +71,14 @@ function makeContext(services, declared) {
 }
 
 const calls = []
+// DSH 0.3.0 requires one argument object; passing none is rejected by the
+// client API before the request leaves. Record what the tab actually passes.
+let listBundlesArgs = null
 const remote = {
   pluginManager: {
-    listBundles: async () => {
+    listBundles: async (...args) => {
       calls.push('listBundles')
+      listBundlesArgs = args
       return {
         ok: true,
         value: [
@@ -152,6 +156,12 @@ assert.equal(typeof face.actions.load, 'function')
 
 // --- listing -------------------------------------------------------------
 await face.actions.load()
+assert.equal(
+  listBundlesArgs === null ? 0 : listBundlesArgs.length,
+  1,
+  'listBundles is called with its options argument (DSH 0.3.0 rejects zero arguments)',
+)
+assert.equal(typeof listBundlesArgs[0], 'object', 'the options argument is an object')
 let state = face.store.getSnapshot()
 assert.equal(state.status, 'ready')
 assert.deepEqual(
