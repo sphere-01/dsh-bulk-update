@@ -355,6 +355,7 @@ await probe('an install that needs a restart says so', async () => {
   const a = state.run.results.find((result) => result.name === 'pkg-a')
   equal(a.ok, true, 'a restart-required install counts as success')
   equal(a.restart, true, 'and carries the restart flag the row renders')
+  equal(a.restartReason, 'host-module', 'the Host reason is kept so the notice can say why')
 })
 
 await probe('an install answered "changed: false" is a failure, not a success', async () => {
@@ -831,6 +832,111 @@ await probe('a run lists only what changed, not every skipped plugin', async () 
     state.run.results.filter((result) => result.skipped === true).length === 3,
     'the three unchanged packages are marked skipped and left out of the list',
   )
+})
+
+await probe('a transient EPERM install failure is retried once for that package only', async () => {
+  const host = healthy(['pkg-a', 'pkg-b'])
+  const tries = {}
+  host.updateBundle = async (name, version) => {
+    tries[name] = (tries[name] ?? 0) + 1
+    if (name === 'pkg-a' && tries[name] === 1) {
+      return {
+        ok: true,
+        value: {
+          from: '1.0.0', to: version, step: 'remove',
+          result: {
+            changed: true, application: 'failed', stage: 'remove', target: name,
+            error: {
+              code: 'operation-error',
+              diagnostic: "[EPERM] EPERM: operation not permitted, rename 'C:/Users/someone/.dsh/profiles/desktop/package.json.161245731' -> 'C:/Users/someone/.dsh/profiles/desktop/package.json'",
+            },
+          },
+        },
+      }
+    }
+    return applied(name, version)
+  }
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  equal(tries['pkg-a'], 2, 'the locked package is tried a second time')
+  equal(tries['pkg-b'], 1, 'the other package is not retried')
+  const result = state.run.results.find((entry) => entry.name === 'pkg-a')
+  equal(result.ok, true, 'the retry clears the transient failure and the package succeeds')
+  equal(state.run.phase, 'done', 'the run finishes normally')
+})
+
+await probe('a real install failure is reported on the first attempt, not retried', async () => {
+  const host = healthy(['pkg-a'])
+  let tries = 0
+  host.updateBundle = async (name, version) => {
+    tries += 1
+    return {
+      ok: true,
+      value: {
+        from: '1.0.0', to: version, step: 'install',
+        result: {
+          changed: false, application: 'failed', stage: 'install', target: name,
+          error: { code: 'operation-error', diagnostic: 'integrity mismatch' },
+        },
+      },
+    }
+  }
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  const result = state.run.results.find((entry) => entry.name === 'pkg-a')
+  equal(tries, 1, 'only a transient lock error is retried')
+  equal(result.ok, false, 'the non-transient failure is reported as a failure')
+  check(String(result.message).includes('integrity mismatch'), 'the failure keeps the Host diagnostic')
+})
+
+await probe('a transient failure that persists is retried only once and stays a failure', async () => {
+  const host = healthy(['pkg-a'])
+  let tries = 0
+  host.updateBundle = async (name, version) => {
+    tries += 1
+    return {
+      ok: true,
+      value: {
+        from: '1.0.0', to: version, step: 'remove',
+        result: {
+          changed: true, application: 'failed', stage: 'remove', target: name,
+          error: { code: 'operation-error', diagnostic: '[EPERM] EPERM: operation not permitted, rename package.json' },
+        },
+      },
+    }
+  }
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  const result = state.run.results.find((entry) => entry.name === 'pkg-a')
+  equal(tries, 2, 'the package is attempted exactly twice, never in a loop')
+  equal(result.ok, false, 'a second transient failure is still reported as a failure')
+  check(String(result.message).includes('EPERM'), 'the failure keeps the second attempt diagnostic')
+})
+
+await probe('an install the Host reports as overridden is marked as not in effect', async () => {
+  const host = healthy(['pkg-a'])
+  host.updateBundle = async (name, version) => ({
+    ok: true,
+    value: { from: '1.0.0', to: version, step: 'install', result: { changed: true, application: 'overridden', stage: 'install', target: name } },
+  })
+  const { face } = await boot(host)
+  await face.actions.load()
+  face.actions.selectAll(true)
+  await face.actions.runSelected()
+  const state = face.store.getSnapshot()
+  const result = state.run.results.find((entry) => entry.name === 'pkg-a')
+  equal(result.ok, true, 'the Host did apply the change at the profile level')
+  equal(result.overridden, true, 'and the row carries the overridden flag it warns with')
+  equal(result.restart, false, 'an override is not a pending restart')
 })
 
 // ---------------------------------------------------------------------------

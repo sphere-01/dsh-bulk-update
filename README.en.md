@@ -23,10 +23,10 @@ Installed this way, the plugin can also update itself through its own Bulk updat
 **From GitHub** (when you want to pin an exact version):
 
 ```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.3
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.4
 ```
 
-DSH requires a Git install to pin a specific reference, not a branch name. The command above uses the version tag `v1.1.3`. If your Git rejects tags, replace it with the full 40-character commit that `git rev-parse v1.1.3` prints.
+DSH requires a Git install to pin a specific reference, not a branch name. The command above uses the version tag `v1.1.4`. If your Git rejects tags, replace it with the full 40-character commit that `git rev-parse v1.1.4` prints.
 
 Refresh the page afterwards and the **Bulk update** tab appears on the Plugins page.
 

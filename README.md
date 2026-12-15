@@ -23,10 +23,10 @@ dsh plugin --profile desktop add dsh-bulk-update
 **从 GitHub 安装**（想锁定某个具体版本时）：
 
 ```
-dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.3
+dsh plugin --profile desktop add git+https://github.com/sphere-01/dsh-bulk-update.git#v1.1.4
 ```
 
-DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.1.3`，方便阅读。标签不接受时，用 `git rev-parse v1.1.3` 打印出的完整 40 位 commit 替换它。
+DSH 的 Git 安装要求固定到一个具体的引用，不能只写分支名。这里用的是版本标签 `v1.1.4`，方便阅读。标签不接受时，用 `git rev-parse v1.1.4` 打印出的完整 40 位 commit 替换它。
 
 装完后刷新页面，插件页就会出现「批量更新」标签。
 

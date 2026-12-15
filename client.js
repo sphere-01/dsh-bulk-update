@@ -32,6 +32,13 @@ window.__ModuleLoader__.load({
      * since then must not be reported as absent.
      */
     const CHECK_FRESH_MS = 5 * 60 * 1000;
+    /**
+     * How long to wait before the one retry of a transient install failure.
+     * pnpm writes the profile manifest by renaming a temp file over package.json;
+     * on Windows a scanner or indexer can hold the destination open for a moment
+     * and the rename fails with EPERM/EBUSY. Those clear on their own shortly.
+     */
+    const TRANSIENT_RETRY_MS = 250;
 
     // ---------------------------------------------------------------------
     // Copy
@@ -83,6 +90,14 @@ window.__ModuleLoader__.load({
       runSuccess: '成功',
       runFailed: '失败',
       runRestart: '成功，需要重启 DSH 才加载新版本',
+      runOverridden: '已保存，但被更高优先级配置覆盖，当前未生效',
+      runRestartReason: '成功，需要重启 DSH 才加载新版本（{reason}）',
+      runRestartSummary: '{count} 个插件已更新，需要重启 DSH 才生效：{names}',
+      restartReasonNoHmr: '这个 profile 只在启动时应用更改。',
+      restartReasonPackageMoved: '已安装的插件包解析到了另一个目录，或者更改替换了 DSH 安装自带的包。从其他位置安装前请先卸载。',
+      restartReasonHostModule: '更改涉及 DSH 自身已加载的模块。',
+      restartReasonUnmanagedPlugin: '更改涉及一个不受插件列表管理的插件。',
+      restartReasonModuleComparison: 'DSH 无法将已加载的插件与磁盘上的文件进行比较。',
       runCancelled: '已停止',
       stop: '停止',
       stopped: '下一次更新结束后停止。',
@@ -138,6 +153,14 @@ window.__ModuleLoader__.load({
       runSuccess: 'Updated',
       runFailed: 'Failed',
       runRestart: 'Updated; a restart is needed to load the new version',
+      runOverridden: 'Saved, but a higher-priority configuration overrides it, so it is not in effect',
+      runRestartReason: 'Updated; a restart is needed to load the new version ({reason})',
+      runRestartSummary: '{count} plugin(s) updated; restart DSH for the change to take effect: {names}',
+      restartReasonNoHmr: 'This profile applies changes only at startup.',
+      restartReasonPackageMoved: 'An installed package now resolves to another directory, or the change replaces a package the DSH installation provides. Uninstall a package before installing it from another location.',
+      restartReasonHostModule: 'The change reaches modules DSH itself loaded.',
+      restartReasonUnmanagedPlugin: 'The change reaches a plugin running outside the plugin list.',
+      restartReasonModuleComparison: 'DSH could not compare the loaded plugins with their files.',
       runCancelled: 'Stopped',
       stop: 'Stop',
       stopped: 'Stopping after the update in flight finishes.',
@@ -231,6 +254,27 @@ window.__ModuleLoader__.load({
     /** An exception thrown by the transport, in its own words. */
     function thrownText(error) {
       return error instanceof Error ? error.message : String(error);
+    }
+
+    /**
+     * Whether an update failure looks like the Windows file-lock kind that a
+     * single immediate retry can clear. Anything else (refused version, broken
+     * build, missing file) is a real failure and is reported as it came.
+     */
+    function transientUpdateFailure(message) {
+      return typeof message === 'string' && /\b(EPERM|EBUSY|EAGAIN)\b/.test(message);
+    }
+
+    /** The Host's reason for asking a restart, in the interface language. */
+    function restartReasonText(reason, t) {
+      switch (reason) {
+        case 'no-hmr': return t('restartReasonNoHmr');
+        case 'package-moved': return t('restartReasonPackageMoved');
+        case 'host-module': return t('restartReasonHostModule');
+        case 'unmanaged-plugin': return t('restartReasonUnmanagedPlugin');
+        case 'module-comparison': return t('restartReasonModuleComparison');
+        default: return typeof reason === 'string' ? reason : '';
+      }
     }
 
     /** Whether a bundle is a third-party plugin installed in this profile that the Host can replace. */
@@ -420,33 +464,45 @@ window.__ModuleLoader__.load({
         const registry = check === undefined || check.list === undefined || check.list.status !== 'listed'
           ? undefined
           : check.list.registry;
-        let answer;
-        try {
-          answer = await ctx.remote.pluginManager.updateBundle(row.name, candidate.version,
-            registry === undefined ? {} : { registry });
-        } catch (error) {
-          return { name: row.name, from: row.version, to: candidate.version, ok: false, message: thrownText(error) };
-        }
-        if (!answer.ok) {
-          return { name: row.name, from: row.version, to: candidate.version, ok: false, message: failureText(answer) };
-        }
-        const outcome = answer.value;
-        const change = outcome.result;
-        const applied = change.changed === true
-          && (change.application === 'applied' || change.application === 'restart-required' || change.application === 'overridden');
-        if (!applied) {
-          const reason = change.error === undefined
-            ? change.application
-            : (change.error.diagnostic === undefined ? change.error.code : change.error.diagnostic);
-          return { name: row.name, from: outcome.from, to: outcome.to, ok: false, message: String(reason) };
-        }
-        return {
-          name: row.name,
-          from: outcome.from,
-          to: outcome.to,
-          ok: true,
-          restart: change.application === 'restart-required',
+        const attempt = async () => {
+          let answer;
+          try {
+            answer = await ctx.remote.pluginManager.updateBundle(row.name, candidate.version,
+              registry === undefined ? {} : { registry });
+          } catch (error) {
+            return { name: row.name, from: row.version, to: candidate.version, ok: false, message: thrownText(error) };
+          }
+          if (!answer.ok) {
+            return { name: row.name, from: row.version, to: candidate.version, ok: false, message: failureText(answer) };
+          }
+          const outcome = answer.value;
+          const change = outcome.result;
+          const applied = change.changed === true
+            && (change.application === 'applied' || change.application === 'restart-required' || change.application === 'overridden');
+          if (!applied) {
+            const reason = change.error === undefined
+              ? change.application
+              : (change.error.diagnostic === undefined ? change.error.code : change.error.diagnostic);
+            return { name: row.name, from: outcome.from, to: outcome.to, ok: false, message: String(reason) };
+          }
+          return {
+            name: row.name,
+            from: outcome.from,
+            to: outcome.to,
+            ok: true,
+            restart: change.application === 'restart-required',
+            overridden: change.application === 'overridden',
+            ...(change.restartReason === undefined ? {} : { restartReason: change.restartReason }),
+          };
         };
+        const first = await attempt();
+        // Only a transient Windows lock is tried again, and only this package:
+        // a real failure stays a failure, and a stop keeps its "finish the one
+        // in flight" promise instead of starting a second attempt.
+        if (first.ok || disposed || stopRequested || !transientUpdateFailure(first.message)) return first;
+        await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_MS));
+        if (disposed || stopRequested) return first;
+        return attempt();
       };
 
       /**
@@ -841,6 +897,7 @@ window.__ModuleLoader__.load({
       const shownResults = [...results]
         .filter((result) => result.skipped !== true)
         .reverse();
+      const restarting = results.filter((result) => result.ok === true && result.restart === true);
       return h('section', { className: 'bu-run', 'data-idle': String(idle), 'aria-live': 'polite' },
         h('div', { className: 'bu-bar' },
           h('h3', { className: 'bu-run-title' }, t('runTitle')),
@@ -863,13 +920,26 @@ window.__ModuleLoader__.load({
                       ? fill(t('runAllCurrent'), { count: skipped })
                       : fill(t('runSummary'), { done, total, ok, failed }),
         ),
+        // A restart the Host asked for is a standing instruction, not a footnote
+        // on one row: say it above the list as soon as any updated plugin needs
+        // it, even while later packages in the batch are still installing, and
+        // keep the Host's own reason so the user knows why.
+        restarting.length === 0 ? null : h('p', { className: 'bu-note bu-warn', role: 'status' },
+          fill(t('runRestartSummary'), { count: restarting.length, names: restarting.map((result) => result.name).join(', ') }),
+        ),
         // Only the rows that changed something are listed. A plugin already on
         // its newest release wrote nothing, and printing "no update available"
         // for each of them buried the one or two lines that matter.
         shownResults.length === 0 ? null : h('ul', { className: 'bu-results' }, shownResults.map((result, index) => h('li', { className: 'bu-result', key: `${result.name}-${index}` },
           h('b', null, result.name),
           result.ok === true
-            ? h('span', { className: 'bu-next' }, result.restart === true ? t('runRestart') : t('runSuccess'))
+            ? (result.overridden === true
+              ? h('span', { className: 'bu-warn' }, t('runOverridden'))
+              : h('span', { className: 'bu-next' }, result.restart === true
+                ? (result.restartReason === undefined
+                  ? t('runRestart')
+                  : fill(t('runRestartReason'), { reason: restartReasonText(result.restartReason, t) }))
+                : t('runSuccess')))
             : h('span', { className: 'bu-bad' }, `${t('runFailed')} · ${result.message === undefined ? '' : result.message}`),
           result.ok === true ? h('span', { className: 'bu-idle' }, `${result.from} → ${result.to}`) : null,
         ))),
